@@ -1,156 +1,97 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
+/// <summary>
+/// ScriptableObject configuring deterministic pooled prop spawning per infinite terrain chunk,
+/// with slope limits, terrain normal alignment, spawn-area clearance, and scale/rotation variation.
+/// </summary>
 [CreateAssetMenu(fileName = "ObjectInfo", menuName = "ScriptableObjects/ObjectInfo", order = 1)]
 public class ObjectInfo : ScriptableObject
 {
-    public GameObject prefab = null;
-    /// <summary>
-    /// Quantity of object to instantiate in the pool on start game
-    /// </summary>
-    public int qntToInstantiate {
-        get { return maxQntPerChunk * 9; } // 9 chunks
-    }
-    [Header("Quantity in Chunk")]
+    public GameObject prefab;
 
-    /// <summary>
-    /// Probability for chunk to have this object
-    /// </summary>
-    [SerializeField][Range(0, 1)] private float probabilityToHaveObjectPerChunk = 1;
-    /// <summary>
-    /// Min quanityty of this object
-    /// </summary>
-    [SerializeField] private int minQntPerChunk = 0;
-    /// <summary>
-    /// Max quantity of this object
-    /// </summary>
-    [SerializeField] private int maxQntPerChunk = 0;
-    // Start is called before the first frame update
+    [Header("Quantity in Chunk")]
+    [Tooltip("Probability (0..1) that a given chunk contains this prop type.")]
+    [Range(0f, 1f)]
+    public float probabilityToHaveObjectPerChunk = 0.85f;
+
+    [Tooltip("Minimum number of instances spawned per chunk.")]
+    [Min(0)]
+    public int minQntPerChunk = 1;
+
+    [Tooltip("Maximum number of instances spawned per chunk (inclusive).")]
+    [Min(0)]
+    public int maxQntPerChunk = 4;
+
+    [Header("Placement Rules")]
+    [Tooltip("Maximum terrain slope angle (degrees) allowed for spawning this object.")]
+    [Range(5f, 75f)]
+    public float maxSlopeAngle = 32f;
+
+    [Tooltip("Minimum clearance radius from world origin (0, 0) so props don't block player spawn.")]
+    [Min(0f)]
+    public float clearSpawnRadius = 18f;
+
+    [Tooltip("Align the object's up axis to the terrain surface normal.")]
+    public bool alignToTerrainNormal = false;
+
+    [Tooltip("Vertical offset applied after grounding on the terrain surface.")]
+    public float yOffset = -0.08f;
 
     [Header("Object Scale Variation")]
+    public float minScale = 0.85f;
+    public float maxScale = 1.45f;
+
+    [Header("Object Rotation Variation")]
+    public bool shouldRotateX = false;
+    public float minRotVariationX = -8f;
+    public float maxRotVariationX = 8f;
+
+    public bool shouldRotateY = true;
+    public float minRotVariationY = 0f;
+    public float maxRotVariationY = 360f;
+
+    public bool shouldRotateZ = false;
+    public float minRotVariationZ = -8f;
+    public float maxRotVariationZ = 8f;
 
     /// <summary>
-    /// Min scale variation of this object
+    /// Pool size scaled dynamically to the active chunk count.
     /// </summary>
-    [SerializeField] private float minScale = 1.0f;
-    /// <summary>
-    /// Max scale variation of this object
-    /// </summary>
-    [SerializeField] private float maxScale = 1.0f;
-
-    [Header("Object X Rotation Variation")]
-
-    /// <summary>
-    /// This object should rotate on X axis
-    /// </summary>
-    [SerializeField] bool shouldRotateX = false;
-    /// <summary>
-    /// The min rotation in X axis
-    /// </summary>
-    [SerializeField] float minRotVariationX = 0;
-    /// <summary>
-    /// The max rotation in X axis
-    /// </summary>
-    [SerializeField] float maxRotVariationX = 360;
-
-    [Header("Object Y Rotation Variation")]
-
-    /// <summary>
-    /// This objectShould rotate on Y axis
-    /// </summary>
-    [SerializeField] bool shouldRotateY = false;
-    /// <summary>
-    /// The min rotation in Y axis
-    /// </summary>
-    [SerializeField] float minRotVariationY = 0;
-    /// <summary>
-    /// The max rotation in Y axis
-    /// </summary>
-    [SerializeField] float maxRotVariationY = 360;
-
-    [Header("Object Z Rotation Variation")]
-
-    /// <summary>
-    /// This object should rotate on Z axis
-    /// </summary>
-    [SerializeField] bool shouldRotateZ = false;
-    /// <summary>
-    /// The min rotation in Z axis
-    /// </summary>
-    [SerializeField] float minRotVariationZ = 0;
-    /// <summary>
-    /// The max rotation in Z axis
-    /// </summary>
-    [SerializeField] float maxRotVariationZ = 360;
-
-
-    /// <summary>
-    /// Check if chunk shold have this object
-    /// </summary>
-    /// <returns></returns>
-    public bool ChunkShouldHaveObject()
+    public int GetPoolSize(int totalChunks)
     {
-        float rdm = Random.Range(0f, 1f);
-        return rdm <= probabilityToHaveObjectPerChunk;
+        return Mathf.Max(1, maxQntPerChunk) * Mathf.Max(1, totalChunks);
     }
 
-    /// <summary>
-    /// Get the quantity of this object the chunk will have
-    /// </summary>
-    /// <returns>Quantity</returns>
-    public int QuantityToHaveInChunk()
+    public bool ChunkShouldHaveObject(System.Random rng)
     {
-        return Random.Range(minQntPerChunk, maxQntPerChunk);
+        return rng.NextDouble() <= probabilityToHaveObjectPerChunk;
     }
 
-    /// <summary>
-    /// Get Object scale variation
-    /// </summary>
-    /// <returns></returns>
-    public Vector3 GetObjectScaleVariation()
+    public int QuantityToHaveInChunk(System.Random rng)
     {
-        float scale = Random.Range(minScale, maxScale);
+        int min = Mathf.Min(minQntPerChunk, maxQntPerChunk);
+        int max = Mathf.Max(minQntPerChunk, maxQntPerChunk);
+        return rng.Next(min, max + 1);
+    }
+
+    public Vector3 GetObjectScaleVariation(System.Random rng)
+    {
+        float scale = Mathf.Lerp(minScale, maxScale, (float)rng.NextDouble());
         return new Vector3(scale, scale, scale);
     }
 
-    /// <summary>
-    /// Get the rotation X variation for this object
-    /// </summary>
-    /// <returns>Random rotation value between minRotVariationX and maxRotVariationX</returns>
-    public float GetObjectRotationVariationX()
+    public Quaternion GetObjectRotationVariation(System.Random rng, Vector3 surfaceNormal)
     {
-        return Random.Range(minRotVariationX, maxRotVariationX);
-    }
+        float rotX = shouldRotateX ? Mathf.Lerp(minRotVariationX, maxRotVariationX, (float)rng.NextDouble()) : 0f;
+        float rotY = shouldRotateY ? Mathf.Lerp(minRotVariationY, maxRotVariationY, (float)rng.NextDouble()) : 0f;
+        float rotZ = shouldRotateZ ? Mathf.Lerp(minRotVariationZ, maxRotVariationZ, (float)rng.NextDouble()) : 0f;
 
-    /// <summary>
-    /// Get the rotation Y variation for this object
-    /// </summary>
-    /// <returns></returns>
-    public float GetObjectRotationVariationY()
-    {
-        return Random.Range(minRotVariationY, maxRotVariationY);
-    }
-
-    /// <summary>
-    /// Get the rotation Z variation for this object
-    /// </summary>
-    /// <returns>Random rotation value between minRotVariationZ and maxRotVariationZ</returns>
-    public float GetObjectRotationVariationZ()
-    {
-        return Random.Range(minRotVariationZ, maxRotVariationZ);
-    }
-
-    /// <summary>
-    /// Get the rotation variation as a Quaternion for this object
-    /// </summary>
-    /// <returns>A Quaternion representing the rotation variation</returns>
-    public Quaternion GetObjectRotationVariation()
-    {
-        float rotationX = shouldRotateX ? GetObjectRotationVariationX() : 0;
-        float rotationY = shouldRotateY ? GetObjectRotationVariationY() : 0;
-        float rotationZ = shouldRotateZ ? GetObjectRotationVariationZ() : 0;
-
-        return Quaternion.Euler(rotationX, rotationY, rotationZ);
+        Quaternion localRot = Quaternion.Euler(rotX, rotY, rotZ);
+        if (alignToTerrainNormal)
+        {
+            Quaternion slopeAlign = Quaternion.FromToRotation(Vector3.up, surfaceNormal);
+            return slopeAlign * localRot;
+        }
+        return localRot;
     }
 }

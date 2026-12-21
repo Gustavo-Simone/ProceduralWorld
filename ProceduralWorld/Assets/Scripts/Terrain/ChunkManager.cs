@@ -1,75 +1,53 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
+/// <summary>
+/// Owns a single streamed Unity Terrain tile, its world grid coordinates, bounds,
+/// and the pooled props currently placed on it.
+/// </summary>
+[RequireComponent(typeof(Terrain))]
+[RequireComponent(typeof(TerrainCollider))]
+[RequireComponent(typeof(HeightGenerator))]
 public class ChunkManager : MonoBehaviour
 {
-    public Vector2Int ChunkCord {
-        get { return chunkCord; }
-        set {
-            SetChunkPosition(value);
-            chunkCord = value; 
-        }
-    }
+    public Vector2Int ChunkCord => chunkCord;
 
-    /// <summary>
-    /// Chunk world position min limit
-    /// </summary>
-    public Vector3 ChunkMinLimit
+    public Vector3 ChunkMinLimit => new Vector3(chunkCord.x * currentChunkSize, 0f, chunkCord.y * currentChunkSize);
+    public Vector3 ChunkMaxLimit => new Vector3((chunkCord.x + 1) * currentChunkSize, 0f, (chunkCord.y + 1) * currentChunkSize);
+
+    public Terrain TerrainComponent
     {
-        get { return new Vector3(ChunkCord.x * genarator.chunkSize, 0, ChunkCord.y * genarator.chunkSize); }
-    }
-
-    /// <summary>
-    /// Chunk world position max limit
-    /// </summary>
-    public Vector3 ChunkMaxLimit
-    {
-        get { return new Vector3((ChunkCord.x + 1)* genarator.chunkSize, 0, (ChunkCord.y  + 1) * genarator.chunkSize); }
-    }
-
-    /// <summary>
-    /// Objects the chunk possess
-    /// </summary>
-    public List<List<GameObject>> chunkObjects = new List<List<GameObject>>();
-
-    private Vector2Int chunkCord = new Vector2Int();
-
-    // References
-    [SerializeField] private TerrainGenerator genarator;
-    [SerializeField] private ObjectsManager objectsMan;
-
-
-    //private void Start()
-    //{
-    //    for (int i = 0; i < objectsMan.objects.Count; i++)
-    //    {
-    //        chunkObjects.Add(new List<GameObject>());
-    //    }
-    //}
-
-    /// <summary>
-    /// Set the Chunk Size
-    /// </summary>
-    /// <param name="size"></param>
-    public void SetChunkSize(int size)
-    {
-        Terrain terrain = GetComponent<Terrain>();
-        if (terrain != null)
+        get
         {
-            terrain.terrainData.size = new Vector3(size, terrain.terrainData.size.y, size);
+            if (cachedTerrain == null) cachedTerrain = GetComponent<Terrain>();
+            return cachedTerrain;
+        }
+    }
+
+    public HeightGenerator HeightGen
+    {
+        get
+        {
+            if (cachedHeightGen == null) cachedHeightGen = GetComponent<HeightGenerator>();
+            return cachedHeightGen;
         }
     }
 
     /// <summary>
-    /// Update the chunk position in the scene based on it coridates
+    /// Spawned pooled props currently placed on this chunk, grouped by ObjectInfo index.
     /// </summary>
-    public void SetChunkPosition(Vector2Int cord)
+    public readonly Dictionary<int, List<GameObject>> spawnedObjectsByType = new Dictionary<int, List<GameObject>>();
+
+    private Vector2Int chunkCord;
+    private int currentChunkSize = 120;
+    private Terrain cachedTerrain;
+    private HeightGenerator cachedHeightGen;
+
+    public void SetChunkCoordinate(Vector2Int cord, int chunkSize)
     {
-        int chunkSize = genarator.chunkSize;
-
-        transform.position = new Vector3(cord.x * chunkSize, 0, cord.y * chunkSize);
+        chunkCord = cord;
+        currentChunkSize = Mathf.Max(1, chunkSize);
+        transform.position = new Vector3(cord.x * currentChunkSize, 0f, cord.y * currentChunkSize);
+        gameObject.name = $"TerrainChunk_{cord.x}_{cord.y}";
     }
-
-
 }

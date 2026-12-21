@@ -1,68 +1,72 @@
-# Procedural World
+# Infinite Procedural Open World & Day/Night System
 
-This project demonstrates a procedural world generation system in Unity using C#. The world is divided into a 3x3 grid of chunks, with the player always positioned in the middle chunk. As the player moves, the three chunks behind the player's movement direction are repositioned in front of the player. Each chunk is populated with objects defined by scriptable objects.
+[![Unity](https://img.shields.io/badge/Unity-URP_Terrain-black.svg?style=flat&logo=unity)](https://unity.com/)
+[![C#](https://img.shields.io/badge/C%23-FBM_Streaming-blue.svg)](https://docs.microsoft.com/dotnet/csharp/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-![Procedura World](https://github.com/pilubaxis/ProceduralWorld/assets/98563755/6f795b09-f7ed-4329-b7b7-08e0a118f644)
+A **seamless infinite open-world terrain streaming framework** for Unity (C# / URP) featuring **multi-octave FBM noise**, **zero-leak `TerrainData` recycling**, **procedural height/slope splatmap texturing**, **deterministic pooled prop spawning**, and a **continuous 24-hour Day & Night lighting cycle** (`SunlightSimulation`).
+
+![Procedural World](https://github.com/pilubaxis/ProceduralWorld/assets/98563755/6f795b09-f7ed-4329-b7b7-08e0a118f644)
 ![Chunk Movement](https://github.com/pilubaxis/ProceduralWorld/assets/98563755/33c6bf0f-3ce5-4dd4-a492-89a01bd8b057)
 
-## Features
+---
 
-### Chunks and Grid
-- The world consists of 9 chunks arranged in a 3x3 grid.
-- The player always remains in the center chunk.
-- Chunks are dynamically repositioned as the player moves.
+## Key Features
 
-### Object Population
-- Each chunk is populated with objects configured via scriptable objects.
-- Scriptable objects specify the details of each object in the chunks.
-  
-  ![Objects Info](https://github.com/pilubaxis/ProceduralWorld/assets/98563755/d6fd21ab-7c55-40b0-be9a-d611e1b1b7ab)
+### 1. Seamless Infinite Terrain Streaming (`TerrainGenerator` & `HeightGenerator`)
+- **Configurable Streaming Grid**: Streams a `(2 * gridRadius + 1) x (2 * gridRadius + 1)` window around the player (e.g., 3x3 or 5x5 chunks), handling diagonal crossings and teleports smoothly.
+- **Zero-Leak Chunk Recycling**: Each `ChunkManager` reuses a single `TerrainData` instance and height/alphamap buffers in-place—zero runtime GC spikes or memory leaks.
+- **Seamless Borders & All-Quadrant Noise**: Inclusive border height sampling + `Terrain.SetNeighbors` stitching + positive seed offsetting eliminate chunk seams and negative-coordinate Perlin mirroring.
+- **Procedural Splatmaps (`TerrainTextureFactory`)**: Automatically paints **Dirt, Grass, Exposed Rock, and Warm Sand** layers driven by elevation, slope angle, and tileable procedural albedo/normal maps.
+- **Live ScriptableObject Config (`InfiniteTerrainConfig`)**: Edit noise octaves, persistence, lacunarity, height curves, and slope thresholds live in Edit Mode or Play Mode.
 
+### 2. Deterministic Pooled Prop Spawning (`ObjectsManager` & `ObjectInfo`)
+- **Reproducible World Seed**: Uses a deterministic hash `(chunkX, chunkZ, worldSeed, propType)` so revisiting any chunk restores its exact trees, rocks, and grass.
+- **Analytical Placement & Pooling**: Places props via analytical height/normal sampling with slope limits, spawn-area clearance, and `SetActive` object pooling (no raycast misses or runtime `Instantiate` hitches).
 
-## Scripts
+![Objects Info](https://github.com/pilubaxis/ProceduralWorld/assets/98563755/d6fd21ab-7c55-40b0-be9a-d611e1b1b7ab)
 
-### ObjectInfo
-- A ScriptableObject that contains information for each object within a chunk.
+### 3. Continuous 24-Hour Day & Night Cycle (`SunlightSimulation`)
+- **360° Sun & Moon Orbit**: Smooth directional sun and opposite moon light transitions with zero discontinuities at midnight (`00:00 / 24:00`).
+- **Dynamic Atmosphere**: Smoothly blends Golden Hour sun colors, 3-stage trilight ambient lighting (Day / Twilight / Night), exponential fog color, and runtime procedural skybox exposure.
+- **Edit Mode & Play Mode Preview**: Runs via `[ExecuteAlways]` so scrubbing `timeOfDay` in the Inspector updates lighting live.
 
-### ObjectsManager
-- Manages the population of each chunk with objects based on the specifications from the scriptable objects.
+---
 
-### PlayerMovement
-- Provides simple first-person player movement.
+## Architecture Overview
 
-### ChunkManager
-- Manages the information for each chunk.
+```mermaid
+flowchart TD
+    CFG[InfiniteTerrainConfig<br/>ScriptableObject] --> TG[TerrainGenerator<br/>Chunk Window & SetNeighbors]
+    TG --> CM[ChunkManager<br/>Pooled Terrain Tile]
+    CM --> HG[HeightGenerator<br/>Multi-Octave FBM & Splatmaps]
+    TTF[TerrainTextureFactory<br/>Procedural Albedo/Normals] --> HG
+    TG --> OM[ObjectsManager<br/>Deterministic Object Pool]
+    OI[ObjectInfo<br/>Prop Rules SO] --> OM
+    SUN[SunlightSimulation<br/>24h Sun/Moon + Ambient + Fog] --> HUD[WorldExplorationHUD<br/>Chunk & Time Controls]
+    TG --> HUD
+```
 
-### HeightGenerator
-- Generates the height of each chunk using Perlin noise.
+---
 
-### TerrainGenerator
-- Sets up the 3x3 matrix of terrains and updates them based on the player's location.
+## Quick Start & Controls
 
-## Future Improvements
+1. Open the `ProceduralWorld/` folder in **Unity** (URP).
+2. Open [`ProceduralWorld/Assets/Scenes/SampleScene.unity`](ProceduralWorld/Assets/Scenes/SampleScene.unity) (or run **Tools > Procedural World > Upgrade & Validate SampleScene**).
+3. Press **Play** and explore:
+   - **`W A S D` + `Shift` + `Space`** — Walk, sprint, and jump across infinite chunks.
+   - **`Q` / `E`** (or **`[` / `]`**) — Scrub time of day backward / forward.
+   - **`T`** — Pause / resume the 24-hour day/night cycle.
+   - **`R`** — Regenerate the world with a new random seed.
+   - **`Esc`** — Unlock / lock mouse cursor.
 
-- **Different Biomes:** Implement a variety of biomes, including transition chunks between different biomes.
-- **Height Generation Variety:** Enhance height generation to include more variations.
-- **Chunk Information Saving:** Implement saving of each chunk's information for persistence.
-- **Map Creator:** Develop a tool for creating maps based on the procedural generation system.
+---
 
-## Getting Started
+## Third-Party Free Assets Referenced
+- [Polygon Trees](https://assetstore.unity.com/packages/3d/vegetation/trees/polygon-trees-224068) (Free Unity Asset Store pack)
+- [Customizable Skybox](https://assetstore.unity.com/packages/2d/textures-materials/sky/customizable-skybox-174576) (Free Unity Asset Store pack)
 
-1. Clone this repository.
-2. Open the project in Unity 2022.3.17f1.
-3. Attach the relevant scripts to the GameObjects in your scene.
-4. Configure the ScriptableObjects as needed.
-5. Play the scene and explore the procedurally generated world!
-
-## Assets Used
-
-- [Polygon Trees](https://assetstore.unity.com/packages/3d/vegetation/trees/polygon-trees-224068)
-- [Customizable Skybox](https://assetstore.unity.com/packages/2d/textures-materials/sky/customizable-skybox-174576)
-
-## Contributing
-
-Feel free to fork this repository, make improvements, and submit pull requests. Any contributions are welcome!
+---
 
 ## License
-
-This project is licensed under the MIT License. See the LICENSE file for details.
+Released under the [MIT License](LICENSE).

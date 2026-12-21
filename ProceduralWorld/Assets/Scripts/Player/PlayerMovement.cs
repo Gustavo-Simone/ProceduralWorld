@@ -1,75 +1,90 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
+/// <summary>
+/// First-person exploration controller with clamped vertical look, sprinting, jumping,
+/// and Escape-key cursor toggling for exploring the infinite procedural world.
+/// </summary>
+[RequireComponent(typeof(CharacterController))]
 public class PlayerMovement : MonoBehaviour
 {
-    public float walkSpeed = 5.0f;
-    public float runSpeed = 10.0f;
+    public float walkSpeed = 8.0f;
+    public float runSpeed = 20.0f;
     public float jumpForce = 5.0f;
-    public float gravity = -9.81f;
-    public float mouseSensitivity = 3.0f;
-    public LayerMask groundLayer;
+    public float gravity = -18.0f;
+    public float mouseSensitivity = 2.5f;
+    public LayerMask groundLayer = ~0;
 
     private CharacterController characterController;
     private Transform cameraTransform;
     private Vector3 velocity;
-    private bool isGrounded;
+    private float cameraPitch;
+    private bool cursorLocked = true;
 
-    void Start()
+    private void Start()
     {
         characterController = GetComponent<CharacterController>();
-        cameraTransform = Camera.main.transform;
-        Cursor.visible = false;
-        Cursor.lockState = CursorLockMode.Locked;
+        Camera cam = GetComponentInChildren<Camera>();
+        cameraTransform = cam != null ? cam.transform : (Camera.main != null ? Camera.main.transform : null);
+        SetCursorLock(true);
     }
 
-    void Update()
+    private void Update()
     {
-        // Check if grounded
-        isGrounded = Physics.Raycast(transform.position, Vector3.down, characterController.height / 2f + 0.1f, groundLayer);
-
-        if (isGrounded && velocity.y < 0)
+        if (Input.GetKeyDown(KeyCode.Escape))
         {
-            velocity.y = -2f; // Small value to keep the character grounded
+            SetCursorLock(!cursorLocked);
+        }
+        else if (!cursorLocked && Input.GetMouseButtonDown(0))
+        {
+            SetCursorLock(true);
         }
 
-        // Calculate movement
+        if (characterController == null || !characterController.enabled)
+        {
+            return;
+        }
+
+        bool isGrounded = characterController.isGrounded ||
+                          Physics.Raycast(transform.position, Vector3.down, characterController.height * 0.5f + 0.25f, groundLayer);
+
+        if (isGrounded && velocity.y < 0f)
+        {
+            velocity.y = -2f;
+        }
+
         float moveSpeed = Input.GetKey(KeyCode.LeftShift) ? runSpeed : walkSpeed;
         float moveX = Input.GetAxis("Horizontal") * moveSpeed;
         float moveZ = Input.GetAxis("Vertical") * moveSpeed;
 
-        // Apply gravity
-        if (characterController.isGrounded)
+        if (isGrounded && Input.GetButtonDown("Jump"))
         {
-            if (Input.GetButtonDown("Jump"))
-            {
-                velocity.y = Mathf.Sqrt(jumpForce * -2f * gravity);
-            }
-            else
-            {
-                velocity.y = -2f; // Small value to keep the character grounded
-            }
-        }
-        else
-        {
-            velocity.y += gravity * Time.deltaTime;
+            velocity.y = Mathf.Sqrt(jumpForce * -2f * gravity);
         }
 
-        // Combine movement and gravity
+        velocity.y += gravity * Time.deltaTime;
+
         Vector3 move = transform.right * moveX + transform.forward * moveZ + Vector3.up * velocity.y;
         characterController.Move(move * Time.deltaTime);
 
-        // Look rotation
-        float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity;
-        float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity;
+        if (cursorLocked)
+        {
+            float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity;
+            float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity;
 
-        Vector3 rotation = transform.localEulerAngles;
-        rotation.y += mouseX;
-        transform.localEulerAngles = rotation;
+            transform.Rotate(Vector3.up * mouseX);
 
-        Vector3 cameraRotation = cameraTransform.localEulerAngles;
-        cameraRotation.x -= mouseY;
-        cameraTransform.localEulerAngles = cameraRotation;
+            if (cameraTransform != null)
+            {
+                cameraPitch = Mathf.Clamp(cameraPitch - mouseY, -85f, 85f);
+                cameraTransform.localEulerAngles = new Vector3(cameraPitch, 0f, 0f);
+            }
+        }
+    }
+
+    private void SetCursorLock(bool locked)
+    {
+        cursorLocked = locked;
+        Cursor.visible = !locked;
+        Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
     }
 }

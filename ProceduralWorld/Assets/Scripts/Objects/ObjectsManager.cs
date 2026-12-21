@@ -1,101 +1,203 @@
-using System.Collections;
 using System.Collections.Generic;
-using Unity.Burst.CompilerServices;
 using UnityEngine;
-using static UnityEngine.UI.Image;
 
+/// <summary>
+/// Manages deterministic pooled prop spawning across streamed infinite terrain chunks
+/// using analytical height/normal sampling, slope filtering, and clean SetActive pooling.
+/// </summary>
 public class ObjectsManager : MonoBehaviour
 {
+    [Header("Spawnable Prop Definitions")]
     public List<ObjectInfo> objects = new List<ObjectInfo>();
-    [SerializeField] private List<Queue<GameObject>> objectsPool = new List<Queue<GameObject>>();
-    [SerializeField] private Vector3 poolLocation = Vector3.zero;
-    [SerializeField] private Transform objectsParent= null;
-    [SerializeField] private LayerMask groundLayer;
-    void Start()
-    {
-        InstantiateAllGameObjects();
-    }
 
-    // Update is called once per frame
-    void Update()
-    {
-        
-    }
+    [Header("Pool Container")]
+    [SerializeField] private Transform objectsParent;
+
+    private readonly List<Queue<GameObject>> objectPools = new List<Queue<GameObject>>();
+    private bool poolsInitialized;
 
     /// <summary>
-    /// Initialy instatiate all objects in the pool
+    /// Explicitly initializes pools for the active grid size (called by TerrainGenerator before spawning chunks).
     /// </summary>
-    public void InstantiateAllGameObjects()
+    public void InitializePools(int totalChunkCount)
     {
-        for (int i = 0; i < objects.Count; i++)
+        if (poolsInitialized)
         {
-            for (int j = 0; j < objects[i].qntToInstantiate; j++)
+            return;
+        }
+
+        if (objectsParent == null)
+        {
+            Transform existing = transform.Find("PooledTerrainObjects");
+            if (existing != null)
             {
-                objectsPool.Add(new Queue<GameObject>());
-                objectsPool[i].Enqueue( Instantiate(objects[i].prefab, poolLocation, Quaternion.identity ,objectsParent));
+                objectsParent = existing;
+            }
+            else
+            {
+                GameObject holder = new GameObject("PooledTerrainObjects");
+                holder.transform.SetParent(transform, false);
+                objectsParent = holder.transform;
             }
         }
+
+        objectPools.Clear();
+
+        for (int i = 0; i < objects.Count; i++)
+        {
+            Queue<GameObject> pool = new Queue<GameObject>();
+            objectPools.Add(pool);
+
+            ObjectInfo info = objects[i];
+            if (info == null || info.prefab == null)
+            {
+                continue;
+            }
+
+            int count = info.GetPoolSize(totalChunkCount);
+            for (int j = 0; j < count; j++)
+            {
+                GameObject instance = Instantiate(info.prefab, objectsParent);
+                instance.SetActive(false);
+                pool.Enqueue(instance);
+            }
+        }
+
+        poolsInitialized = true;
     }
 
     /// <summary>
-    /// Populates the chunk with objects
+    /// Deterministically populates a chunk using analytical height & slope sampling.
     /// </summary>
-    /// <param name="chunk"></param>
-    public void PopulateChunk(ChunkManager chunk)
+    public void PopulateChunk(ChunkManager chunk, InfiniteTerrainConfig config)
     {
+        if (chunk == null || config == null || !poolsInitialized)
+        {
+            return;
+        }
+
+        Vector3 min = chunk.ChunkMinLimit;
+        Vector3 max = chunk.ChunkMaxLimit;
+
         for (int i = 0; i < objects.Count; i++)
         {
-            //Check if chunk will have this object
-            if (!objects[i].ChunkShouldHaveObject()) continue;
-
-            int objectQnt = objects[i].QuantityToHaveInChunk();
-            Debug.Log("Object " + objects[i].prefab.name + " have " + objectQnt + " units in this chunk");
-            
-            for (int j = 0; j < objectQnt; j++)
+            ObjectInfo info = objects[i];
+            if (info == null || info.prefab == null || i >= objectPools.Count)
             {
-                GameObject obj = objectsPool[i].Dequeue();
-                chunk.chunkObjects.Add(new List<GameObject>());
-                chunk.chunkObjects[i].Add(obj);
+                continue;
+            }
 
-                //Position
-                float rdmX = Random.Range(chunk.ChunkMinLimit.x, chunk.ChunkMaxLimit.x);
-                float rdmZ = Random.Range(chunk.ChunkMinLimit.z, chunk.ChunkMaxLimit.z);
+            int seed = ComputeDeterministicSeed(chunk.ChunkCord.x, chunk.ChunkCord.y, config.worldSeed, i);
+            System.Random rng = new System.Random(seed);
 
-                Debug.Log("X: " + rdmX + " | Z: " + rdmZ);
+            if (!info.ChunkShouldHaveObject(rng))
+            {
+                continue;
+            }
 
-                Vector3 rdmPos = new Vector3(rdmX, 30, rdmZ);
+            int quantity = info.QuantityToHaveInChunk(rng);
+            if (quantity <= 0)
+            {
+                continue;
+            }
 
-                RaycastHit hit;
+            if (!chunk.spawnedObjectsByType.TryGetValue(i, out List<GameObject> spawnedList))
+            {
+                spawnedList = new List<GameObject>(quantity);
+                chunk.spawnedObjectsByType[i] = spawnedList;
+            }
 
-                Debug.DrawRay(rdmPos, Vector3.down * 100, Color.red, 2f);
-                if (Physics.Raycast(rdmPos, Vector3.down, out hit, 100, groundLayer))
+            const float edgeMargin = 4f;
+            for (int j = 0; j < quantity; j++)
+            {
+                for (int attempt = 0; attempt < 6; attempt++)
                 {
-                    obj.transform.position = hit.point;
+                    float rx = Mathf.Lerp(min.x + edgeMargin, max.x - edgeMargin, (float)rng.NextDouble());
+                    float rz = Mathf.Lerp(min.z + edgeMargin, max.z - edgeMargin, (float)rng.NextDouble());
+
+                    if (info.clearSpawnRadius > 0f && (rx * rx + rz * rz) < (info.clearSpawnRadius * info.clearSpawnRadius))
+                    {
+                        continue;
+                    }
+
+                    Vector3 normal = HeightGenerator.SampleWorldNormal(config, rx, rz);
+                    float slope = Vector3.Angle(Vector3.up, normal);
+                    if (slope > info.maxSlopeAngle)
+                    {
+                        continue;
+                    }
+
+                    float ry = HeightGenerator.SampleWorldHeight(config, rx, rz) + info.yOffset;
+
+                    GameObject obj = RentFromPool(i, info);
+                    obj.transform.position = new Vector3(rx, ry, rz);
+                    obj.transform.rotation = info.GetObjectRotationVariation(rng, normal);
+                    obj.transform.localScale = info.GetObjectScaleVariation(rng);
+                    obj.SetActive(true);
+
+                    spawnedList.Add(obj);
+                    break;
                 }
-
-                //Rotation
-                obj.transform.rotation = objects[i].GetObjectRotationVariation();
-
-                //Scale
-                obj.transform.localScale = objects[i].GetObjectScaleVariation();
             }
         }
     }
 
     /// <summary>
-    /// Remove objects from chunk and put them back in the pool
+    /// Returns all props spawned on a chunk cleanly back to their object pools.
     /// </summary>
     public void UnpopulateChunk(ChunkManager chunk)
     {
-        for (int i = 0; i < chunk.chunkObjects.Count; i ++)
+        if (chunk == null)
         {
-            for (int j = 0; j < chunk.chunkObjects[i].Count; j++)
+            return;
+        }
+
+        foreach (KeyValuePair<int, List<GameObject>> kvp in chunk.spawnedObjectsByType)
+        {
+            int typeIndex = kvp.Key;
+            List<GameObject> list = kvp.Value;
+
+            for (int i = 0; i < list.Count; i++)
             {
-                GameObject obj = chunk.chunkObjects[i][j];
-                objectsPool[i].Enqueue(obj);
-                obj.transform.position = poolLocation;
+                GameObject obj = list[i];
+                if (obj == null) continue;
+
+                obj.SetActive(false);
+                if (typeIndex >= 0 && typeIndex < objectPools.Count)
+                {
+                    objectPools[typeIndex].Enqueue(obj);
+                }
             }
-            chunk.chunkObjects[i].Clear();
+
+            list.Clear();
+        }
+    }
+
+    private GameObject RentFromPool(int typeIndex, ObjectInfo info)
+    {
+        Queue<GameObject> pool = objectPools[typeIndex];
+        if (pool.Count > 0)
+        {
+            GameObject pooled = pool.Dequeue();
+            if (pooled != null)
+            {
+                return pooled;
+            }
+        }
+
+        return Instantiate(info.prefab, objectsParent);
+    }
+
+    private static int ComputeDeterministicSeed(int cx, int cz, int worldSeed, int typeIndex)
+    {
+        unchecked
+        {
+            int hash = 17;
+            hash = hash * 31 + cx * 73856093;
+            hash = hash * 31 + cz * 19349663;
+            hash = hash * 31 + worldSeed * 83492791;
+            hash = hash * 31 + typeIndex * 297121507;
+            return hash;
         }
     }
 }
