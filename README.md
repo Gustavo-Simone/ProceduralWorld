@@ -6,8 +6,13 @@
 
 A **seamless infinite open-world terrain streaming framework** for Unity (C# / URP) featuring **multi-octave FBM noise**, **zero-leak `TerrainData` recycling**, **procedural height/slope splatmap texturing**, **deterministic pooled prop spawning**, and a **continuous 24-hour Day & Night lighting cycle** (`SunlightSimulation`).
 
-![Procedural World](https://github.com/pilubaxis/ProceduralWorld/assets/98563755/6f795b09-f7ed-4329-b7b7-08e0a118f644)
-![Chunk Movement](https://github.com/pilubaxis/ProceduralWorld/assets/98563755/33c6bf0f-3ce5-4dd4-a492-89a01bd8b057)
+| 24-Hour Day & Night Cycle (`SunlightSimulation`) | Infinite Chunk Streaming Flyover (`TerrainGenerator`) |
+| :---: | :---: |
+| ![Day Night Timelapse](Docs/Images/day-night-timelapse.gif) | ![Chunk Streaming](Docs/Images/chunk-streaming.gif) |
+
+| Daytime (Noon) | Golden Hour (Sunset) | Moonlit Night |
+| :---: | :---: | :---: |
+| ![Day](Docs/Images/world-day.png) | ![Sunset](Docs/Images/world-sunset.png) | ![Night](Docs/Images/world-night.png) |
 
 ---
 

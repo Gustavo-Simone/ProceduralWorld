@@ -79,6 +79,9 @@ public class SunlightSimulation : MonoBehaviour
     [Header("Skybox & Fog Adaptation")]
     public bool modulateSkyboxExposure = true;
 
+    [Tooltip("Automatically binds Unity's Procedural Skybox at runtime if the scene skybox is static, so day/sunset/night sky colors & sun disc animate continuously.")]
+    public bool useProceduralDynamicSkybox = true;
+
     [Range(0.5f, 2.0f)]
     public float daySkyboxExposure = 1.25f;
 
@@ -283,10 +286,26 @@ public class SunlightSimulation : MonoBehaviour
             RenderSettings.fogColor = Color.Lerp(baseFog, twilightFogColor, twilightWeight * 0.75f);
         }
 
-        if (modulateSkyboxExposure && runtimeSkyboxInstance != null && runtimeSkyboxInstance.HasProperty("_Exposure"))
+        if (modulateSkyboxExposure && runtimeSkyboxInstance != null)
         {
-            float exposure = Mathf.Lerp(nightSkyboxExposure, daySkyboxExposure, DaylightFactor);
-            runtimeSkyboxInstance.SetFloat("_Exposure", exposure);
+            if (runtimeSkyboxInstance.HasProperty("_Exposure"))
+            {
+                float exposure = Mathf.Lerp(nightSkyboxExposure, daySkyboxExposure, DaylightFactor);
+                runtimeSkyboxInstance.SetFloat("_Exposure", exposure);
+            }
+            if (runtimeSkyboxInstance.HasProperty("_SkyTint"))
+            {
+                Color dayTint = new Color(0.38f, 0.56f, 0.85f);
+                Color sunsetTint = new Color(0.85f, 0.44f, 0.28f);
+                Color nightTint = new Color(0.05f, 0.08f, 0.18f);
+                Color tint = Color.Lerp(Color.Lerp(nightTint, dayTint, DaylightFactor), sunsetTint, twilightWeight * 0.8f);
+                runtimeSkyboxInstance.SetColor("_SkyTint", tint);
+            }
+            if (runtimeSkyboxInstance.HasProperty("_AtmosphereThickness"))
+            {
+                float thickness = Mathf.Lerp(0.45f, 1.0f, DaylightFactor) + twilightWeight * 0.9f;
+                runtimeSkyboxInstance.SetFloat("_AtmosphereThickness", thickness);
+            }
         }
     }
 
@@ -298,6 +317,35 @@ public class SunlightSimulation : MonoBehaviour
         }
 
         Material currentSky = RenderSettings.skybox;
+        if (currentSky != null && currentSky.shader != null && currentSky.shader.name == "Skybox/Procedural")
+        {
+            originalSkybox = currentSky;
+            runtimeSkyboxInstance = new Material(currentSky)
+            {
+                name = currentSky.name + " (Runtime DayNight)"
+            };
+            RenderSettings.skybox = runtimeSkyboxInstance;
+            return;
+        }
+
+        if (useProceduralDynamicSkybox)
+        {
+            Shader proceduralSky = Shader.Find("Skybox/Procedural");
+            if (proceduralSky != null)
+            {
+                originalSkybox = currentSky;
+                runtimeSkyboxInstance = new Material(proceduralSky)
+                {
+                    name = "ProceduralDayNightSkybox (Runtime)"
+                };
+                if (runtimeSkyboxInstance.HasProperty("_SunSize")) runtimeSkyboxInstance.SetFloat("_SunSize", 0.045f);
+                if (runtimeSkyboxInstance.HasProperty("_SunSizeConvergence")) runtimeSkyboxInstance.SetFloat("_SunSizeConvergence", 6f);
+                if (runtimeSkyboxInstance.HasProperty("_GroundColor")) runtimeSkyboxInstance.SetColor("_GroundColor", new Color(0.18f, 0.16f, 0.14f));
+                RenderSettings.skybox = runtimeSkyboxInstance;
+                return;
+            }
+        }
+
         if (currentSky != null && currentSky.HasProperty("_Exposure"))
         {
             originalSkybox = currentSky;
